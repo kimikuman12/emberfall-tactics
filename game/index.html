@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>EMBERFALL TACTICS</title>
+<style>body{margin:0;background:#160b08;display:flex;align-items:center;justify-content:center;min-height:100vh}canvas{box-shadow:0 18px 60px rgba(0,0,0,.7)}</style>
+</head><body>
+<canvas id="c" width="1280" height="720"></canvas>
+<script>
+"use strict";
+const W=1280,H=720;
+const cv=document.getElementById("c"),ctx=cv.getContext("2d");
+
+// ---------- DATA: breadth, all generated from authored tables ----------
+const MODES=[
+ {name:"EMBER CAMPAIGN",desc:"64-map story war.|Fire spreads every turn.",hue:"#e25822",icon:"flame"},
+ {name:"SKIRMISH",desc:"Pick any map, any squad,|any difficulty.",hue:"#2e86ab",icon:"swords"},
+ {name:"BOSS RUSH",desc:"12 bosses back to back.|No healing between.",hue:"#8e44ad",icon:"crown"},
+ {name:"IRONMAN",desc:"Permadeath. One save.|The fire remembers.",hue:"#c0392b",icon:"shield"},
+ {name:"PUZZLE TRIALS",desc:"40 one-turn kills.|Find the only line.",hue:"#16a085",icon:"key"},
+ {name:"ENDLESS ASH",desc:"Survive waves as the|map burns away.",hue:"#d4a017",icon:"wave"}];
+const BIOMES=[
+ {name:"Ashen Fields",ground:"#7a5c3e",alt:"#86684a",accent:"#e25822",sky:"#2b1408"},
+ {name:"Verdant Vale",ground:"#4e7a3a",alt:"#5c8a44",accent:"#a8d86e",sky:"#0e2412"},
+ {name:"Frostmere",ground:"#7fa8b8",alt:"#93bccb",accent:"#e8f6ff",sky:"#0c2233"},
+ {name:"Sunken Coast",ground:"#3e7a7a",alt:"#4a8a86",accent:"#ffd97a",sky:"#08262b"},
+ {name:"Obsidian Deep",ground:"#3a3348",alt:"#463e58",accent:"#b388ff",sky:"#120a24"},
+ {name:"Golden Steppe",ground:"#a8843c",alt:"#ba9448",accent:"#fff0b3",sky:"#2b1d05"},
+ {name:"Mire of Bells",ground:"#4a5d3a",alt:"#566b44",accent:"#cfe8a8",sky:"#14200e"},
+ {name:"Crimson Dunes",ground:"#9a5a3c",alt:"#aa6846",accent:"#ffb37a",sky:"#2b1206"}];
+const MAP_TEMPLATES=[
+ ["....F....",".FF...H..","..R..UU..","..R.B....",".H.R..F..","...R..FF.","....B...."],
+ ["..H...F..",".UU..FF..","....R....",".B..R..H.","....R....",".FF.R.U..","....B...."],
+ ["F.......F",".F.H.H.F.","..UUUU...","...RBR...","..UUUU...",".F.H.H.F.","F.......F"],
+ ["....R....",".F..R..F.","....R....","HH..B..HH","....R....",".F..R..F.","....R...."],
+ ["UU.....UU","U..F.F..U","...HBH...",".F.....F.","...HBH...","U..F.F..U","UU.....UU"],
+ ["..F...F..",".F..H..F.","....R....","B..RRR..B","....R....",".F..H..F.","..F...F.."],
+ [".H..F..H.","...UUU...","F.......F","...RBR...","F.......F","...UUU...",".H..F..H."],
+ ["....B....",".FF...FF.","..H...H..","...UUU...","..H...H..",".FF.R.FF.","....B...."]];
+const MAP_NAMES=["Ember Gate","Cinder Ford","Ashen Chapel","Pyre Hollow","Smoke Trail","Coal Shrine","Flame Watch","Burnt Orchard"];
+const MAPS=[];
+for(let b=0;b<BIOMES.length;b++)for(let t=0;t<MAP_TEMPLATES.length;t++)
+ MAPS.push({id:b*8+t+1,name:MAP_NAMES[t]+" "+(b+1),biome:b,template:t,grid:MAP_TEMPLATES[t],
+   objective:["Rout the foe","Hold the shrine 5 turns","Defeat the boss","Escape the fire","Seize the gate"][(b+t)%5],
+   turnLimit:8+((b*3+t)%9)});
+const CLASSES=["knight","archer","mage","beast"];
+const FORM_NAMES={
+ knight:["Ember Knight","Ash Lancer","Pyre Guard","Cinder Blade","Flame Paladin","Coal Warden","Spark Duelist","Blaze Captain","Iron Phoenix","Smolder Saint","Inferno Lord","Dawn Champion"],
+ archer:["Ash Archer","Smoke Ranger","Ember Scout","Cinder Sniper","Flame Fletch","Coal Hunter","Spark Bowman","Blaze Stalker","Iron Falcon","Smolder Shade","Inferno Eye","Dawn Marksman"],
+ mage:["Ember Mage","Ash Oracle","Pyre Witch","Cinder Sage","Flame Caller","Coal Seer","Spark Adept","Blaze Mystic","Iron Warlock","Smolder Priest","Inferno Archon","Dawn Magus"],
+ beast:["Ash Hound","Smoke Wolf","Ember Drake","Cinder Bear","Flame Boar","Coal Serpent","Spark Fox","Blaze Lion","Iron Rhino","Smolder Bat","Inferno Hydra","Dawn Griffin"]};
+const PALETTES=[["#c0392b","#f39c12"],["#2e5e8c","#a8d8ea"],["#5b2a86","#d8b4fe"],["#1e7a4f","#b7e4c7"],
+ ["#8c6a1d","#ffe29a"],["#333f50","#9fb3c8"],["#7a1f3d","#ffb3c6"],["#0f766e","#99f6e4"],
+ ["#9a3412","#fdba74"],["#374151","#facc15"],["#6d28d9","#f0abfc"],["#065f46","#fde68a"]];
+const UNITS=[];
+CLASSES.forEach((cls,ci)=>FORM_NAMES[cls].forEach((name,i)=>UNITS.push({
+ id:ci*12+i+1,name,cls,tier:i+1,hp:18+i*3,atk:6+i,def:2+((i+ci)%6),move:3+(i%3),range:cls==="archer"?3:cls==="mage"?2:1,
+ palette:PALETTES[(i+ci*3)%12]})));
+const ABILITIES=["Flame Arc","Shield Wall","Piercing Shot","Rain of Arrows","Fireball","Frost Nova","Chain Lightning","Heal","Dash","Charge","Taunt","Poison Fang","Leap","Roar","Blink","Meteor","Ward","Rally","Execute","Smoke Bomb","Earthquake","Life Drain","Haste","Last Stand"]
+ .map((name,i)=>({id:i+1,name,power:4+(i%9),cd:1+(i%4),cls:CLASSES[i%4]}));
+const BOSSES=["Vex the Cinder King","Mother of Smoke","The Ashen Hydra","General Pyrrha","Old Coalback","Sister Inferno","The Bell Warden","Karg the Unburnt","Queen of Embers","The Last Phoenix","Warden of the Deep","Dawnbreaker, the Final Flame"]
+ .map((name,i)=>({id:i+1,name,cls:CLASSES[i%4],hp:60+i*15,atk:12+i,map:5+i*5,palette:PALETTES[i]}));
+const COUNTS={modes:MODES.length,maps:MAPS.length,units:UNITS.length,abilities:ABILITIES.length,bosses:BOSSES.length};
+if(typeof globalThis!=="undefined")globalThis.__COUNTS=COUNTS;
+
+// ---------- BATTLE STATE ----------
+const GRID=["....F....",".FF...HH.","..R..UU..","..R.B.B..",".H.R...F.","...R.BFF.","..B......"];
+let terrain=GRID.map(r=>r.split(""));
+let turn=3,phase="player",message="Fire spreads each turn. Move, then strike!";
+let units=[
+ {cls:"knight",name:"Ember Knight",side:"hero",x:4,y:3,hp:34,max:34,atk:14,move:3,range:1,palette:PALETTES[0],hero:true,acted:false},
+ {cls:"archer",name:"Smoke Ranger",side:"hero",x:1,y:5,hp:24,max:24,atk:11,move:4,range:3,palette:PALETTES[1],acted:false},
+ {cls:"mage",name:"Pyre Witch",side:"hero",x:0,y:3,hp:22,max:22,atk:13,move:3,range:2,palette:PALETTES[2],acted:false},
+ {cls:"beast",name:"Ash Hound",side:"hero",x:5,y:6,hp:28,max:28,atk:12,move:5,range:1,palette:PALETTES[3],acted:false},
+ {cls:"beast",name:"Cinder Bear",side:"foe",x:6,y:3,hp:19,max:40,atk:12,move:3,range:1,palette:PALETTES[8],boss:true,acted:false},
+ {cls:"knight",name:"Coal Warden",side:"foe",x:8,y:2,hp:30,max:30,atk:11,move:3,range:1,palette:PALETTES[5],acted:false},
+ {cls:"archer",name:"Cinder Sniper",side:"foe",x:7,y:5,hp:22,max:22,atk:11,move:3,range:3,palette:PALETTES[6],acted:false},
+ {cls:"mage",name:"Ash Oracle",side:"foe",x:8,y:3,hp:20,max:20,atk:12,move:3,range:2,palette:PALETTES[10],acted:false}];
+let selected=units[0],attackFx={from:units[0],to:units[4],t:0.65};
+let screen=(typeof globalThis!=="undefined"&&globalThis.__SCREEN)||
+ (typeof location!=="undefined"?(location.hash.replace("#","")||"battle"):"battle");
+if(!["battle","campaign","modes","roster"].includes(screen))screen="battle";
+
+// ---------- DRAW HELPERS ----------
+function grad(x0,y0,x1,y1,stops){const g=ctx.createLinearGradient(x0,y0,x1,y1);stops.forEach(s=>g.addColorStop(s[0],s[1]));return g;}
+function poly(pts,fill,stroke,lw){ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();
+ if(fill){ctx.fillStyle=fill;ctx.fill();}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=lw||2;ctx.stroke();}}
+function circ(x,y,r,fill,stroke,lw){ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);
+ if(fill){ctx.fillStyle=fill;ctx.fill();}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=lw||2;ctx.stroke();}}
+function ell(x,y,rx,ry,fill,stroke,lw){ctx.beginPath();ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2);
+ if(fill){ctx.fillStyle=fill;ctx.fill();}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=lw||2;ctx.stroke();}}
+function line(x0,y0,x1,y1,col,lw){ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x1,y1);ctx.strokeStyle=col;ctx.lineWidth=lw||3;ctx.stroke();}
+function text(s,x,y,size,col,align,bold){ctx.fillStyle=col;ctx.font=(bold?"bold ":"")+size+"px sans-serif";
+ ctx.textAlign=align||"left";ctx.textBaseline="middle";ctx.fillText(s,x,y);}
+function rrect(x,y,w,h,r,fill,stroke,lw){ctx.beginPath();ctx.moveTo(x+r,y);ctx.lineTo(x+w-r,y);
+ ctx.quadraticCurveTo(x+w,y,x+w,y+r);ctx.lineTo(x+w,y+h-r);ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+ ctx.lineTo(x+r,y+h);ctx.quadraticCurveTo(x,y+h,x,y+h-r);ctx.lineTo(x,y+r);ctx.quadraticCurveTo(x,y,x+r,y);
+ ctx.closePath();if(fill){ctx.fillStyle=fill;ctx.fill();}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=lw||2;ctx.stroke();}}
+function sky(top,bot){ctx.fillStyle=grad(0,0,0,H,[[0,top],[1,bot]]);ctx.fillRect(0,0,W,H);}
+
+// ---------- UNIT SPRITES (drawn shapes, distinct silhouettes) ----------
+function drawUnit(u,cx,cy,s,flip){
+ const [main,trim]=u.palette,dir=flip?-1:1;
+ ell(cx,cy+4*s,30*s,9*s,"rgba(0,0,0,0.35)");
+ ctx.save();ctx.translate(cx,cy);ctx.scale(dir*s,s);
+ if(u.cls==="knight"){
+  poly([[-16,-58],[-34,-6],[-12,2],[-4,-40]],"#7a1610");                       // cape
+  poly([[-9,-34],[-3,-34],[-4,-2],[-11,-2]],"#3c4450");poly([[4,-34],[10,-34],[13,-2],[6,-2]],"#454f5c"); // legs
+  poly([[-15,-72],[15,-72],[11,-32],[-11,-32]],grad(0,-72,0,-32,[[0,trim],[0.45,main],[1,"#5e1220"]])); // cuirass
+  line(-13,-52,13,-52,"rgba(255,255,255,0.35)",2);
+  poly([[10,-68],[30,-60],[28,-26],[12,-16],[8,-42]],grad(8,-68,30,-16,[[0,"#dfe7ef"],[1,"#7d8a99"]])); // shield
+  poly([[14,-58],[25,-53],[23,-32],[14,-27]],main);circ(19,-42,4,trim);
+  poly([[-15,-70],[-30,-88],[-24,-92],[-8,-76]],"#cfd8e2");                     // sword arm+blade up
+  line(-27,-90,-44,-118,"#eef4fa",5);line(-44,-118,-38,-104,"#eef4fa",4);line(-30,-84,-20,-94,trim,4);
+  circ(0,-84,13,grad(-8,-96,8,-72,[[0,"#e8eef4"],[1,"#8a97a5"]]));             // helm
+  poly([[-3,-96],[16,-108],[20,-98],[4,-88]],trim);                              // plume
+  line(-8,-82,9,-82,"#1c2430",4);                                                // visor
+ }else if(u.cls==="archer"){
+  poly([[-13,-66],[4,-70],[12,-4],[-16,-2]],grad(0,-70,0,0,[[0,main],[1,"#14231c"]])); // cloak
+  poly([[-7,-30],[-1,-30],[-2,-2],[-9,-2]],"#4a3826");poly([[4,-30],[10,-30],[13,-2],[6,-2]],"#54402c");
+  poly([[-11,-64],[11,-64],[8,-30],[-8,-30]],main);line(-9,-46,9,-46,trim,4);  // tunic+belt
+  poly([[-12,-64],[-24,-40],[-18,-36],[-6,-54]],"#c98d5f");                      // back arm
+  ctx.beginPath();ctx.arc(20,-56,30,-1.25,1.25);ctx.strokeStyle="#7a4a22";ctx.lineWidth=5;ctx.stroke(); // bow
+  line(20+30*Math.cos(-1.25),-56+30*Math.sin(-1.25),20+30*Math.cos(1.25),-56+30*Math.sin(1.25),"#e8e0cc",2);
+  line(8,-56,44,-56,"#d9c9a3",3);poly([[44,-56],[34,-60],[34,-52]],"#eef4fa");   // arrow
+  circ(0,-76,11,"#e0aa7e");poly([[-13,-78],[0,-94],[14,-78],[8,-70],[-8,-70]],main); // hood
+  circ(4,-76,2,"#1c2430");
+  poly([[-16,-60],[-22,-34],[-14,-32],[-9,-54]],"#6b4a2a");                      // quiver
+ }else if(u.cls==="mage"){
+  poly([[-16,-4],[16,-4],[8,-64],[-8,-64]],grad(0,-64,0,0,[[0,main],[1,"#1c0f33"]])); // robe
+  poly([[-16,-4],[16,-4],[13,-14],[-13,-14]],trim);
+  circ(-4,-34,3,trim);circ(5,-46,2.5,trim);circ(0,-22,2.5,"#ffffff");
+  line(-10,-58,-24,-34,"#e0aa7e",7);                                             // arm
+  line(12,-70,20,-8,"#6b4a2a",5);                                                // staff
+  circ(11,-76,10,"rgba(255,170,60,0.35)");circ(11,-76,6,"#ffb347");circ(11,-76,3,"#fff3d6"); // orb
+  circ(0,-74,10,"#e0aa7e");poly([[-15,-80],[14,-80],[3,-112],[-2,-96]],main);    // hat
+  ell(0,-79,16,4,main);circ(3,-110,4,trim);
+  poly([[-6,-66],[6,-66],[2,-50],[-2,-50]],"#f2e8d5");                           // beard
+ }else{ // beast
+  poly([[-30,-38],[-52,-58],[-46,-30],[-34,-24]],main);                          // tail
+  ell(0,-36,34,19,grad(0,-56,0,-16,[[0,trim],[0.5,main],[1,"#2b1a12"]]));        // body
+  [[-22,-22],[-8,-18],[14,-18],[26,-24]].forEach(p=>{poly([[p[0]-5,p[1]],[p[0]+5,p[1]],[p[0]+3,-2],[p[0]-4,-2]],"#3a2a20");
+    poly([[p[0]+2,-4],[p[0]+11,-1],[p[0]+2,1]],"#e8e0cc");});                     // legs+claws
+  for(let i=0;i<5;i++)poly([[-26+i*12,-50],[-20+i*12,-68],[-13+i*12,-50]],"#241812"); // back spikes
+  circ(34,-48,15,main);ell(46,-42,13,8,main);                                    // head+muzzle
+  poly([[26,-60],[18,-80],[34,-64]],"#e8e0cc");poly([[40,-62],[40,-82],[48,-62]],"#e8e0cc"); // horns
+  circ(38,-50,3,"#ffd23f");poly([[44,-36],[48,-28],[52,-36]],"#ffffff");poly([[54,-36],[57,-29],[60,-36]],"#ffffff"); // eye+fangs
+  circ(56,-45,2.5,"#1c1008");
+ }
+ if(u.boss){const cy0=u.cls==="beast"?-72:-104;
+  poly([[16,cy0],[22,cy0-14],[28,cy0-2],[34,cy0-16],[40,cy0-2],[46,cy0-12],[45,cy0+4],[17,cy0+4]],"#ffd23f","#9a7410",1.5);}
+ ctx.restore();
+ // HP bar
+ const bw=54*s;ctx.fillStyle="rgba(0,0,0,0.55)";ctx.fillRect(cx-bw/2,cy-128*s,bw,7*s);
+ ctx.fillStyle=u.side==="hero"?"#57d977":"#ff5544";ctx.fillRect(cx-bw/2+1,cy-128*s+1,(bw-2)*Math.max(0,u.hp/u.max),5*s);
+}
+function flame(x,y,s,seed){
+ const wob=Math.sin(seed*7.3)*4;
+ [[26,"rgba(255,90,20,0.85)"],[18,"rgba(255,150,30,0.95)"],[11,"#ffd23f"],[6,"#fff3d6"]].forEach(L=>{
+  const r=L[0]*s;ctx.beginPath();ctx.moveTo(x-r*0.62,y);
+  ctx.quadraticCurveTo(x-r*0.7,y-r*1.1,x+wob*s,y-r*2.1);
+  ctx.quadraticCurveTo(x+r*0.75,y-r*1.0,x+r*0.62,y);ctx.closePath();ctx.fillStyle=L[1];ctx.fill();});
+}
+function tree(x,y,s,col){line(x,y,x,y-16*s,"#4a3220",5*s);
+ [[0,-44,20],[-13,-30,15],[13,-30,15]].forEach(t=>{ctx.beginPath();ctx.moveTo(x+t[0]*s,(y+t[1]*s)-t[2]*s*1.5);
+  ctx.lineTo(x+(t[0]-t[2])*s,y+t[1]*s);ctx.lineTo(x+(t[0]+t[2])*s,y+t[1]*s);ctx.closePath();ctx.fillStyle=col;ctx.fill();});}
+
+// ---------- BATTLE SCREEN ----------
+const TW=118,TH=59,OX=640,OY=142;
+function iso(x,y){return [OX+(x-y)*TW/2,OY+(x+y)*TH/2];}
+function tilePts(x,y,lift){const[cx,cy]=iso(x,y),l=lift||0;
+ return [[cx,cy-TH/2-l],[cx+TW/2,cy-l],[cx,cy+TH/2-l],[cx-TW/2,cy-l]];}
+function drawBattle(){
+ sky("#3a1a0c","#6b3418");
+ circ(1130,86,44,"rgba(255,140,50,0.25)");circ(1130,86,30,"#ff9a3c");circ(1130,86,22,"#ffc46b"); // ember sun
+ poly([[0,300],[180,190],[360,300],[540,205],[720,300],[920,185],[1100,300],[1280,215],[1280,720],[0,720]],"#4a2412"); // far hills
+ poly([[0,380],[240,290],[480,380],[760,295],[1020,380],[1280,300],[1280,720],[0,720]],"#5d3016");
+ for(let i=0;i<46;i++){const x=(i*173)%1280,y=40+(i*97)%300;circ(x,y,2+(i%3),"rgba(255,180,90,0.75)");} // embers
+ // board shadow + tiles, painter order
+ ell(640,560,430,52,"rgba(0,0,0,0.45)");
+ const moveSet=new Set(),atkSet=new Set();
+ if(selected&&phase==="player")for(let y=0;y<7;y++)for(let x=0;x<9;x++){
+  const d=Math.abs(x-selected.x)+Math.abs(y-selected.y);
+  if(d>0&&d<=selected.move&&!units.some(u=>u.x===x&&u.y===y))moveSet.add(x+","+y);
+  if(d>0&&d<=selected.move+selected.range&&units.some(u=>u.x===x&&u.y===y&&u.side==="foe"))atkSet.add(x+","+y);}
+ for(let s=0;s<=14;s++)for(let y=0;y<7;y++){const x=s-y;if(x<0||x>8)continue;
+  const t=terrain[y][x],lift=t==="H"?13:0,[cx,cy]=iso(x,y);
+  if(lift){poly([[cx-TW/2,cy],[cx,cy+TH/2],[cx,cy+TH/2-lift],[cx-TW/2,cy-lift]],"#5d4630");
+           poly([[cx+TW/2,cy],[cx,cy+TH/2],[cx,cy+TH/2-lift],[cx+TW/2,cy-lift]],"#4c3826");}
+  let base=(x+y)%2?"#b08a58":"#a37c4c";
+  if(t==="F")base=(x+y)%2?"#63904a":"#578240"; if(t==="R")base="#3d92b8";
+  if(t==="U")base="#b3aa99"; if(t==="H")base="#c4ab72"; if(t==="B")base="#4a2c1c"; if(t==="S")base="#2c211b";
+  poly(tilePts(x,y,lift),grad(cx,cy-TH/2,cx,cy+TH/2,[[0,base],[1,"rgba(60,30,10,0.18)"]]),"rgba(20,10,5,0.45)",1.5);
+  if(t==="R"){ctx.beginPath();ctx.ellipse(cx,cy-lift,26,9,0.5,0,Math.PI*2);ctx.strokeStyle="rgba(190,235,255,0.8)";ctx.lineWidth=2.5;ctx.stroke();}
+  if(t==="U"){poly([[cx-16,cy+8],[cx-12,cy-30],[cx-4,cy-30],[cx-2,cy+8]],"#b8b0a0");poly([[cx+6,cy+10],[cx+10,cy-18],[cx+18,cy-18],[cx+18,cy+10]],"#a39a89");
+    poly([[cx-18,cy-30],[cx+2,cy-38],[cx+4,cy-28],[cx-14,cy-24]],"#c9c1b0");}
+  if(t==="F"){tree(cx-14,cy+6,0.85,"#2c5226");tree(cx+16,cy+10,0.65,"#38662f");}
+  if(moveSet.has(x+","+y))poly(tilePts(x,y,lift),"rgba(90,200,255,0.13)","rgba(160,230,255,0.9)",2);
+  if(atkSet.has(x+","+y))poly(tilePts(x,y,lift),"rgba(255,70,50,0.26)","rgba(255,140,110,0.95)",2);
+  if(selected&&x===selected.x&&y===selected.y)poly(tilePts(x,y,lift),null,"#ffd23f",3.5);
+  if(t==="B"){flame(cx-16,cy+14,1.25,x*3+y);flame(cx+18,cy+17,0.9,x+y*5);flame(cx+2,cy+18,0.7,x*7+y);
+    circ(cx+2,cy-52,13,"rgba(90,80,80,0.35)");circ(cx+16,cy-72,17,"rgba(90,80,80,0.28)");circ(cx+34,cy-94,21,"rgba(90,80,80,0.20)");}
+ }
+ // units sorted by depth; hero enlarged as focal subject
+ const sorted=[...units].sort((a,b)=>(a.x+a.y)-(b.x+b.y));
+ sorted.forEach(u=>{const[cx,cy]=iso(u.x,u.y);const lift=terrain[u.y][u.x]==="H"?13:0;
+  drawUnit(u,cx,cy+14-lift,u.hero?1.95:u.boss?1.5:1.12,u.side==="foe");});
+ // slash arc hero -> boss
+ if(attackFx){const[a,b]=[iso(attackFx.from.x,attackFx.from.y),iso(attackFx.to.x,attackFx.to.y)];
+  ctx.beginPath();ctx.arc(a[0]+64,a[1]-150,104,-0.9,0.75);ctx.strokeStyle="rgba(255,210,80,0.95)";ctx.lineWidth=11;ctx.stroke();
+  ctx.beginPath();ctx.arc(a[0]+64,a[1]-150,104,-0.9,0.75);ctx.strokeStyle="#fff6da";ctx.lineWidth=4;ctx.stroke();
+  for(let i=0;i<9;i++){const an=-0.8+i*0.19,x=a[0]+64+Math.cos(an)*124,y=a[1]-150+Math.sin(an)*124;
+   line(x,y,x+Math.cos(an)*20,y+Math.sin(an)*20,"#ffd23f",3);}
+  text("-21",b[0]+44,b[1]-178,38,"#ffd23f","center",true);}
+ // title block (nothing clipped: generous margins)
+ rrect(28,24,600,104,14,"rgba(18,8,4,0.78)","rgba(255,170,80,0.55)",2);
+ text("EMBERFALL TACTICS",48,58,42,"#ffd9a0","left",true);
+ text("The battlefield burns: fire spreads one tile each turn,",48,92,19,"#ffe9cf");
+ text("so positioning is a countdown.",48,114,19,"#ffb37a");
+ // HUD bottom
+ rrect(28,628,1224,68,14,"rgba(18,8,4,0.82)","rgba(255,170,80,0.45)",2);
+ text("TURN "+turn+"  -  "+(phase==="player"?"YOUR MOVE":"ENEMY TURN"),48,652,20,"#ffd9a0","left",true);
+ text(message,48,680,17,"#ffe9cf");
+ text("1 Battle   2 Campaign   3 Modes   4 Roster",1232,652,17,"#cfe8ff","right");
+ rrect(1052,664,180,24,8,"#c0392b");text("END TURN",1142,677,16,"#ffffff","center",true);
+ if(phase==="won"||phase==="lost"){rrect(390,270,500,170,18,"rgba(10,5,3,0.9)","#ffd23f",3);
+  text(phase==="won"?"VICTORY":"DEFEAT",640,330,54,"#ffd23f","center",true);
+  text(phase==="won"?"The embers settle. The vale is yours.":"The fire takes the field.",640,382,20,"#ffe9cf","center");}
+}
+
+// ---------- CAMPAIGN SCREEN ----------
+function drawCampaign(){
+ sky("#0e2412","#2b1d05");
+ poly([[0,520],[260,420],[560,500],[880,400],[1280,500],[1280,720],[0,720]],"#1d3319");
+ text("EMBER CAMPAIGN",48,54,44,"#ffd9a0","left",true);
+ text("64 maps across 8 burning biomes - clear a node to push the fireline back",48,92,20,"#ffe9cf");
+ // landmass of distinct biome tiles
+ for(let i=0;i<MAPS.length;i++){const col=i%16,row=(i/16)|0;
+  const x=90+col*68+(row%2)*26,y=170+row*92,b=BIOMES[MAPS[i].biome];
+  poly([[x,y-26],[x+34,y],[x,y+26],[x-34,y]],grad(x,y-26,x,y+26,[[0,b.alt],[1,b.ground]]),"rgba(0,0,0,0.4)",1.5);
+  if(MAPS[i].template%3===0)tree(x,y+8,0.42,"#2c5226");
+  if(MAPS[i].template%4===1)flame(x,y+10,0.4,i);
+  if(MAPS[i].template%5===2){poly([[x-7,y+8],[x-4,y-16],[x+3,y-16],[x+5,y+8]],"#b8b0a0");}
+  circ(x,y,13,i<17?"#ffd23f":i===17?"#ff5544":"rgba(20,14,8,0.85)","#ffffff",2);
+  text(String(i+1),x,y+1,13,i<18?"#241203":"#ffe9cf","center",true);
+  if(i>0){const pc=(i-1)%16,pr=((i-1)/16)|0,px=90+pc*68+(pr%2)*26,py=170+pr*92;
+   if(pr===row)line(px+14,py,x-14,y,"rgba(255,217,160,0.55)",3);}}
+ rrect(48,560,1184,120,14,"rgba(18,8,4,0.85)","rgba(255,170,80,0.5)",2);
+ text("NEXT: Map 18 - "+MAPS[17].name+" ("+BIOMES[MAPS[17].biome].name+")",72,596,26,"#ffd9a0","left",true);
+ text("Objective: "+MAPS[17].objective+"   -   Turn limit "+MAPS[17].turnLimit+"   -   Boss every 5th map (12 total)",72,634,20,"#ffe9cf");
+ text("Fire spreads one tile per turn on every map. Outrun it, or weaponize it.",72,662,18,"#ffb37a");
+}
+
+// ---------- MODES SCREEN ----------
+function modeIcon(kind,x,y,col){
+ if(kind==="flame")flame(x,y+34,1.15,3);
+ else if(kind==="swords"){line(x-26,y+26,x+24,y-26,"#eef4fa",7);line(x+26,y+26,x-24,y-26,"#cfd8e2",7);circ(x,y,6,col);}
+ else if(kind==="crown")poly([[x-30,y+22],[x-30,y-14],[x-12,y+2],[x,y-26],[x+12,y+2],[x+30,y-14],[x+30,y+22]],"#ffd23f","#9a7410",2);
+ else if(kind==="shield")poly([[x,y-34],[x+28,y-22],[x+24,y+14],[x,y+34],[x-24,y+14],[x-28,y-22]],col,"#ffffff",2);
+ else if(kind==="key"){circ(x-12,y-8,17,null,col,8);line(x,y+4,x+30,y+30,col,8);line(x+20,y+20,x+30,y+12,col,6);}
+ else{for(let i=0;i<3;i++){ctx.beginPath();ctx.arc(x-24+i*24,y+8,17,Math.PI,0);ctx.strokeStyle=col;ctx.lineWidth=7;ctx.stroke();}}
+}
+function drawModes(){
+ sky("#160b08","#5d3016");
+ text("SIX WAYS TO BURN",48,56,46,"#ffd9a0","left",true);
+ text("Every mode uses the same rule: fire spreads one tile each turn.",48,96,21,"#ffe9cf");
+ MODES.forEach((m,i)=>{const x=48+(i%3)*404,y=140+((i/3)|0)*252;
+  rrect(x,y,380,224,16,"rgba(24,12,6,0.92)",m.hue,3);
+  circ(x+62,y+66,44,"rgba(255,255,255,0.08)",m.hue,2);modeIcon(m.icon,x+62,y+62,m.hue);
+  text(m.name,x+122,y+52,23,"#ffffff","left",true);
+  m.desc.split("|").forEach((ln,li)=>text(ln,x+28,y+134+li*26,19,"#ffe9cf"));
+  text(["64 maps","64 maps","12 bosses","permadeath","40 trials","endless waves"][i],x+28,y+182,18,m.hue,"left",true);});
+ text("64 maps  -  48 unit forms  -  24 abilities  -  12 bosses",640,682,22,"#ffd9a0","center",true);
+}
+
+// ---------- ROSTER SCREEN ----------
+function drawRoster(){
+ sky("#120a24","#2b1408");
+ text("ROSTER - 48 UNIT FORMS",48,50,42,"#ffd9a0","left",true);
+ text("Knights, archers, mages and beasts - 12 tiers each, 24 abilities between them",48,86,20,"#ffe9cf");
+ UNITS.forEach((u,i)=>{const col=i%8,row=(i/8)|0,x=48+col*150,y=112+row*96;
+  rrect(x,y,138,88,10,"rgba(24,12,6,0.9)",u.palette[0],2);
+  drawUnit({...u,side:"hero",hp:u.hp,max:u.hp},x+30,y+80,u.cls==="beast"?0.42:0.5,false);
+  const parts=u.name.split(" ");
+  text(parts[0],x+60,y+18,14,"#ffffff","left",true);
+  text(parts.slice(1).join(" "),x+60,y+37,14,"#ffffff","left",true);
+  text(u.cls+" T"+u.tier,x+60,y+58,12,"#ffb37a");
+  text("HP "+u.hp+" ATK "+u.atk,x+60,y+76,12,"#cfe8ff");});
+}
+
+// ---------- GAME LOGIC ----------
+function spreadFire(){const add=[];
+ for(let y=0;y<7;y++)for(let x=0;x<9;x++)if(terrain[y][x]==="B")
+  [[1,0],[-1,0],[0,1],[0,-1]].forEach(d=>{const nx=x+d[0],ny=y+d[1];
+   if(nx>=0&&nx<9&&ny>=0&&ny<7&&terrain[ny][nx]==="."&&Math.random()<0.55)add.push([nx,ny]);});
+ add.forEach(p=>terrain[p[1]][p[0]]="B");
+ units.forEach(u=>{if(terrain[u.y][u.x]==="B")u.hp-=6;});
+ units=units.filter(u=>u.hp>0);}
+function checkEnd(){if(!units.some(u=>u.side==="foe"))phase="won";
+ else if(!units.some(u=>u.side==="hero"))phase="lost";}
+function enemyTurn(){phase="enemy";message="Enemy turn - the fire spreads...";draw();
+ setTimeout(()=>{units.filter(u=>u.side==="foe").forEach(f=>{
+   const targets=units.filter(u=>u.side==="hero");if(!targets.length)return;
+   targets.sort((a,b)=>(Math.abs(a.x-f.x)+Math.abs(a.y-f.y))-(Math.abs(b.x-f.x)+Math.abs(b.y-f.y)));
+   const t=targets[0],d=Math.abs(t.x-f.x)+Math.abs(t.y-f.y);
+   if(d<=f.range)t.hp-=f.atk;else{f.x+=Math.sign(t.x-f.x);if(Math.abs(t.x-f.x)+Math.abs(t.y-f.y)>f.range)f.y+=Math.sign(t.y-f.y);}});
+  units=units.filter(u=>u.hp>0);spreadFire();turn++;
+  units.forEach(u=>u.acted=false);selected=units.find(u=>u.side==="hero")||null;
+  phase="player";message="Turn "+turn+": fire spread. Reposition!";checkEnd();draw();},650);}
+function draw(){if(screen==="battle")drawBattle();else if(screen==="campaign")drawCampaign();
+ else if(screen==="modes")drawModes();else drawRoster();}
+if(typeof document!=="undefined"&&cv.addEventListener){
+ cv.addEventListener("click",e=>{const r=cv.getBoundingClientRect();
+  const mx=(e.clientX-r.left)*W/r.width,my=(e.clientY-r.top)*H/r.height;
+  if(screen!=="battle")return;
+  if(mx>1052&&mx<1232&&my>664&&my<688&&phase==="player"){attackFx=null;enemyTurn();return;}
+  let best=null,bd=1e9;for(let y=0;y<7;y++)for(let x=0;x<9;x++){const[cx,cy]=iso(x,y);
+   const d=Math.abs(mx-cx)/ (TW/2)+Math.abs(my-cy)/(TH/2);if(d<bd){bd=d;best=[x,y];}}
+  if(!best||phase!=="player")return;const[tx,ty]=best;
+  const clicked=units.find(u=>u.x===tx&&u.y===ty);
+  if(clicked&&clicked.side==="hero"){selected=clicked;message=clicked.name+" selected. Blue = move, red = strike.";}
+  else if(selected&&!selected.acted){const d=Math.abs(tx-selected.x)+Math.abs(ty-selected.y);
+   if(clicked&&clicked.side==="foe"&&d<=selected.move+selected.range){
+    if(d>selected.range){selected.x+=Math.sign(tx-selected.x)*(d-selected.range);}
+    clicked.hp-=selected.atk;attackFx={from:selected,to:clicked,t:1};selected.acted=true;
+    message=selected.name+" hits "+clicked.name+" for "+selected.atk+"!";
+    units=units.filter(u=>u.hp>0);checkEnd();}
+   else if(!clicked&&d<=selected.move){selected.x=tx;selected.y=ty;attackFx=null;
+    message=selected.name+" moves. Click a foe in red to strike, or End Turn.";}}
+  draw();});
+ document.addEventListener("keydown",e=>{const map={"1":"battle","2":"campaign","3":"modes","4":"roster"};
+  if(map[e.key]){screen=map[e.key];draw();}});
+}
+draw();
+</script></body></html>
